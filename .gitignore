@@ -1,0 +1,31 @@
+.DS_Store
+__pycache__/
+*.pyc
+
+# Local app state
+.streamlit/secrets.toml
+
+# LaTeX build artifacts
+Proposal/*.aux
+Proposal/*.fdb_latexmk
+Proposal/*.fls
+Proposal/*.log
+Proposal/*.out
+Report/*.aux
+Report/*.fdb_latexmk
+Report/*.fls
+Report/*.log
+Report/*.out
+
+# HRS data are not redistributed in the public repo
+HRS_Data/
+
+# Row-level prediction exports are excluded from the public repo
+results/*/test_predictions.csv
+
+# Intermediate experiments not needed for the shared project repo
+results/full_run/
+results/full_tuned/
+results/smoke_test/
+results/smoke_tuned/
+results/rapid_worsening_interactive/

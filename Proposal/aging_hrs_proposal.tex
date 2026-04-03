@@ -1,0 +1,390 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!50!black,
+    urlcolor=blue!50!black,
+    citecolor=blue!50!black
+}
+
+\linespread{1.08}
+\setlength{\parskip}{0.5em}
+\setlength{\parindent}{0pt}
+
+\title{\textbf{Hidden Aging Pathways Behind the Same Frailty Score}\\
+\large An Interpretable Longitudinal Machine Learning and Deep Learning Study Using the Health and Retirement Study}
+\author{Prepared for ML 5250}
+\date{April 2, 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Most machine learning studies in aging either predict a single summary score such as frailty or estimate biological age from specialized data sources. A more scientifically interesting question is whether older adults with the same current frailty level are aging in the same way. This proposal uses longitudinal, imputed Health and Retirement Study (HRS) data to test whether the composition of health deficits and recent frailty history can distinguish \emph{resilient} older adults from those on a \emph{rapid-aging} trajectory, even when their current frailty index is similar. The local preprocessed dataset contains approximately 189{,}096 person-wave observations from 34{,}672 participants spanning 2002--2020, with repeated frailty measurements, individual deficits, demographics, and death/censoring information. The main task will predict next-wave frailty worsening, defined primarily as an increase in frailty index of at least 0.03 by the next HRS wave. The central scientific test is whether a domain-aware deep neural network and other composition-based models materially outperform a simpler model based only on age, sex, and current frailty index. The project is novel enough for a course because it studies hidden heterogeneity within the same frailty score rather than only reproducing a standard frailty classifier, but it remains feasible because it relies on tabular supervised learning, a compact neural architecture, careful temporal validation, and interpretable outputs.
+\end{abstract}
+
+\section{Introduction and Motivation}
+
+Aging is heterogeneous. Two adults of the same chronological age can have very different physiological states, and even summary aging measures can obscure meaningful differences in risk. Recent machine learning work on biological age has moved away from a single global score and toward multidimensional frameworks that reveal heterogeneous aging across organ systems \cite{yu2026}. In parallel, frailty has become one of the most active machine learning targets in aging research because it is clinically important, linked to disability and mortality, and measurable in large surveys.
+
+However, much of the existing frailty modeling literature remains limited in two ways. First, many studies focus on cross-sectional prediction or external proxies of frailty rather than longitudinal change. A recent systematic review and meta-analysis reported that longitudinal frailty prediction is less mature than baseline frailty classification and that many published models still have important quality and validation weaknesses \cite{ou2026}. Second, recent explainable machine learning studies in aging have shown the value of interpretable models for outcomes such as falls and frailty, but they typically ask whether a risk outcome can be predicted, not whether the same summary frailty score masks multiple underlying aging pathways \cite{zhang2026, culos2026}.
+
+That gap motivates this project. The Health and Retirement Study (HRS) is an ideal setting because it is a large, nationally representative longitudinal study of adults over age 50 in the United States, with repeated health, functional, and healthcare-use measurements over time \cite{sonnega2014}. In the local preprocessed HRS file available for this course project, each observation already contains current frailty, prior frailty history, and next-wave frailty. This makes it possible to ask a more scientific question than standard frailty prediction:
+
+\begin{quote}
+\emph{If two older adults have the same current frailty index, do they still face different near-term aging trajectories because their deficit patterns differ?}
+\end{quote}
+
+This question is interesting because the answer speaks directly to resilience and heterogeneity in aging. If frailty composition improves prediction beyond the frailty score itself, that would suggest the aggregate score hides distinct risk profiles. That is a meaningful scientific contribution even within the scope of a course project.
+
+\section{Project Objective}
+
+The main objective is to build an interpretable longitudinal prediction pipeline, centered on a compact deep neural network and supported by classical baseline models, that predicts near-term frailty worsening in older adults and tests whether deficit composition contains information that is not captured by the overall frailty index alone.
+
+The project has two linked goals:
+
+\begin{enumerate}
+    \item \textbf{Prediction goal:} predict which individuals will experience substantial worsening in frailty by the next HRS wave.
+    \item \textbf{Scientific goal:} determine whether people with similar current frailty scores exhibit different future risk because their underlying health-deficit profiles are different.
+\end{enumerate}
+
+\section{Research Questions and Hypotheses}
+
+\textbf{Research Question 1:} Can next-wave frailty worsening be predicted from current deficits and recent frailty history?
+
+\textbf{Research Question 2:} Does deficit composition improve prediction beyond a simple model based on age, sex, and current frailty index?
+
+\textbf{Research Question 3:} Within the same frailty range, are there distinct high-risk and low-risk patterns that suggest resilient versus rapid-aging trajectories?
+
+\textbf{Research Question 4:} Do the most informative deficit patterns differ by sex?
+
+\textbf{Hypothesis 1:} A model using individual deficits, anthropometrics, and prior frailty history will outperform a baseline model using only age, sex, and current frailty index.
+
+\textbf{Hypothesis 2:} Functional deficits related to mobility and activities of daily living will carry substantial predictive value for near-term worsening.
+
+\textbf{Hypothesis 3:} A compact domain-aware neural network will capture nonlinear interactions among deficit groups and improve discrimination or calibration over linear models.
+
+\textbf{Hypothesis 4:} Even within narrow bands of current frailty, predicted risk will vary meaningfully across individuals, consistent with hidden heterogeneity in aging trajectories.
+
+\section{Dataset and Available Variables}
+
+The project will use the preprocessed HRS files already present in the project workspace:
+
+\begin{itemize}
+    \item \texttt{HRS\_Data/hrs\_rand\_preproc.csv}
+    \item \texttt{HRS\_Data/hrs\_rand\_preproc\_sst.csv}
+    \item \texttt{HRS\_Data/rand\_fi.csv}
+\end{itemize}
+
+The main modeling dataset, \texttt{hrs\_rand\_preproc.csv}, contains approximately 189{,}096 person-wave rows from 34{,}672 unique participants observed across HRS waves 6--15, corresponding to calendar years 2002--2020. The local file includes the following useful categories of variables:
+
+\begin{itemize}
+    \item \textbf{Demographics:} age, sex, cohort.
+    \item \textbf{Anthropometrics:} height, weight, BMI.
+    \item \textbf{Current frailty deficits:} chronic conditions, mobility limitations, ADL/IADL difficulties, healthcare utilization, nursing home and special facility indicators.
+    \item \textbf{Frailty summaries:} current frailty index (\texttt{fi}) and prior values (\texttt{fi\_prev}, \texttt{fi\_prev\_prev}).
+    \item \textbf{Longitudinal outcomes:} next-wave frailty index (\texttt{fi\_next}) and, in the start-stop file, death/censoring fields for survival analysis.
+\end{itemize}
+
+The analysis cohort will likely be restricted to adults age 50 and older with non-missing observed \texttt{fi\_next}. This aligns the sample with the aging focus of HRS and avoids using records without a defined next-wave outcome.
+
+\subsection{Why This Dataset Fits the Project}
+
+This dataset is particularly valuable because it already includes repeated observations and explicitly encoded lagged and lead variables. That means the project can move beyond static frailty status and study \emph{trajectory}. The data are also large enough to support temporal train/validation/test splits, subgroup analyses, and interpretable modeling without requiring high-compute imaging or omics pipelines.
+
+\section{Outcome Definition}
+
+The primary outcome will be a binary indicator of \textbf{rapid frailty worsening}:
+
+\[
+\Delta FI = FI_{t+1} - FI_t
+\]
+
+\[
+Y = 1 \mbox{ if } \Delta FI \ge 0.03,\quad
+Y = 0 \mbox{ if } \Delta FI < 0.03
+\]
+
+The threshold of 0.03 is large enough to capture meaningful worsening while preserving a practical sample size. In the local dataset, this definition yields a manageable class balance, with roughly one-third of rows showing worsening among observations with a next-wave frailty measurement.
+
+This threshold was not chosen arbitrarily. A clinically meaningful change study reported that an absolute FI change of 0.03 best predicted a one-level change in the Clinical Frailty Scale, suggesting that 0.03 is a reasonable benchmark for meaningful short-term deterioration or improvement \cite{theou2020}. In addition, a longitudinal cohort study classified FI change $\ge 0.03$ as worsening and linked it to higher risk of mortality or institutionalization, further supporting the use of this magnitude as a meaningful worsening threshold rather than a purely convenient modeling choice \cite{ji2022}.
+
+A secondary, more clinically intuitive outcome will be explored as an extension:
+
+\begin{itemize}
+    \item \textbf{Transition to frailty:} among those with baseline \texttt{fi} $< 0.25$, predict whether next-wave \texttt{fi} $\ge 0.25$.
+\end{itemize}
+
+The 0.25 cutoff is also grounded in the frailty-index literature. Reviews of high-impact FI studies note that FI $= 0.25$ has construct and predictive validity for categorizing community-dwelling older adults as frail, and methodological work on FI categorization describes FI $\ge 0.25$ as the usual frailty threshold, even though some studies use nearby alternatives \cite{gordon2021,romero2013}. This secondary task therefore makes the proposal more interpretable to non-technical audiences while keeping the primary analysis focused on trajectory rather than only a fixed cutoff.
+
+\section{Novelty and Scientific Contribution}
+
+The proposal is intentionally designed to avoid being a simple replication. The novelty lies in combining a clear scientific question with a manageable deep learning component rather than in proposing an excessively complex architecture.
+
+\subsection{What Makes the Project Interesting}
+
+Most standard frailty projects ask whether a model can classify frailty status. This proposal instead asks whether the \emph{same frailty score} can correspond to \emph{different future aging risks}. That is a more scientifically informative question because it probes whether the frailty index compresses distinct phenotypes into one number.
+
+The project will test this directly by comparing:
+
+\begin{itemize}
+    \item a \textbf{score-only baseline model} using age, sex, and current frailty index; and
+    \item a \textbf{composition-aware deep model} using individual deficit indicators, domain structure, anthropometrics, and recent frailty history.
+\end{itemize}
+
+If the composition-aware model performs substantially better or identifies strong risk variation within narrow frailty bands, that would support the idea that older adults with the same frailty burden may nonetheless be on different aging pathways. In other words, the project uses prediction as a tool to answer a scientific question about heterogeneity and resilience in aging, while also satisfying the course requirement for a genuine deep learning component.
+
+\section{Methodology}
+
+\subsection{Study Design}
+
+This will be a longitudinal supervised learning study using person-wave observations. Each row will represent an individual's state at one HRS wave, and the target will be the change in frailty by the next wave. To prevent data leakage, train/validation/test splitting will be performed at the participant level rather than the row level.
+
+The preferred validation strategy is temporal:
+
+\begin{itemize}
+    \item \textbf{Training set:} 2002--2016
+    \item \textbf{Validation set:} 2018
+    \item \textbf{Test set:} 2020
+\end{itemize}
+
+This structure is more scientifically defensible than random splitting because it better mimics real deployment and reduces the chance that future patterns leak into model development.
+
+\subsection{Predictor Sets}
+
+Two main predictor sets will be compared.
+
+\textbf{Baseline predictor set}
+\begin{itemize}
+    \item age
+    \item sex
+    \item current frailty index (\texttt{fi})
+\end{itemize}
+
+\textbf{Composition-aware predictor set}
+\begin{itemize}
+    \item age, sex, cohort
+    \item BMI, weight
+    \item individual frailty deficits such as hypertension, diabetes, arthritis, mobility limits, ADL/IADL difficulty, hospitalization, nursing home use, outpatient care, home care, and special facility use
+    \item frailty history: \texttt{fi}, \texttt{fi\_prev}, \texttt{fi\_prev\_prev}
+    \item age and weight history where appropriate
+\end{itemize}
+
+\textbf{Variables excluded to avoid leakage}
+\begin{itemize}
+    \item all next-wave variables such as \texttt{fi\_next} and all columns ending in \texttt{\_next}
+    \item death-derived future variables such as \texttt{death\_age}, \texttt{last\_age}, \texttt{dead}, and death-related look-ahead fields
+    \item identifiers such as \texttt{id}, \texttt{rahhidpn}, and \texttt{id\_measurement}
+\end{itemize}
+
+\subsection{Models}
+
+The project will prioritize one primary deep model plus a small set of strong tabular baselines:
+
+\begin{itemize}
+    \item a domain-aware feed-forward neural network
+    \item logistic regression with regularization
+    \item random forest
+    \item gradient-boosted trees (preferably XGBoost, or LightGBM if available)
+\end{itemize}
+
+These models are appropriate because the data are tabular, mixed in scale but mostly binary, and large enough for nonlinear learners. Logistic regression provides a transparent baseline; tree-based methods capture nonlinear interactions without introducing unnecessary complexity; and the neural network provides the required deep learning flavor while remaining feasible on this dataset.
+
+\subsection{Deep Neural Network Design}
+
+The main deep learning model will be a compact \textbf{domain-aware multilayer perceptron (MLP)} designed for tabular aging data. Rather than feeding all variables into a single undifferentiated block, the input features will be grouped into interpretable aging domains:
+
+\begin{itemize}
+    \item demographics and body composition
+    \item chronic disease indicators
+    \item mobility limitations
+    \item ADL/IADL limitations
+    \item healthcare utilization and care setting variables
+    \item frailty history variables such as \texttt{fi}, \texttt{fi\_prev}, and \texttt{fi\_prev\_prev}
+\end{itemize}
+
+Each domain will pass through a small dense subnetwork, after which the learned domain representations will be concatenated and passed through shared hidden layers to produce the final risk score. This architecture is attractive for three reasons. First, it satisfies the deep learning requirement in a real way rather than adding a superficial neural model. Second, it is still simple enough for a course project. Third, the domain structure mirrors meaningful aging constructs, which makes later interpretation easier.
+
+A practical starting architecture is:
+
+\begin{itemize}
+    \item one to two dense layers per domain branch;
+    \item ReLU activations;
+    \item dropout and $L_2$ regularization;
+    \item one shared hidden block after concatenation;
+    \item sigmoid output for binary rapid-worsening prediction.
+\end{itemize}
+
+If time permits, the model can be extended to a \textbf{multitask network} with two outputs:
+
+\begin{itemize}
+    \item binary prediction of rapid frailty worsening; and
+    \item regression prediction of next-wave \texttt{fi}.
+\end{itemize}
+
+That multitask version would be scientifically appealing because it encourages the hidden representation to learn both discrete risk and continuous frailty progression, but it is optional. The minimum viable project remains a single-task DNN classifier.
+
+\subsection{Evaluation}
+
+The main performance metrics will be:
+
+\begin{itemize}
+    \item area under the ROC curve (AUROC)
+    \item area under the precision-recall curve (PR-AUC)
+    \item Brier score
+    \item calibration curve
+    \item sensitivity and specificity at a clinically interpretable threshold
+\end{itemize}
+
+Because the scientific question concerns hidden heterogeneity, performance will not be the only output. Additional analyses will include:
+
+\begin{itemize}
+    \item comparing baseline versus composition-aware models directly;
+    \item comparing the DNN against logistic regression and tree-based models;
+    \item measuring risk dispersion within narrow current-\texttt{fi} bands;
+    \item reporting SHAP values or feature importance rankings;
+    \item evaluating whether the top predictors differ between men and women.
+\end{itemize}
+
+\subsection{Interpretation Strategy}
+
+Interpretability is essential because the project aims to answer a scientific question, not only to optimize prediction. The central interpretive analysis will ask:
+
+\begin{quote}
+\emph{Among people with similar current frailty, which deficit patterns push risk upward and which patterns are associated with stability?}
+\end{quote}
+
+This will be addressed with feature importance and SHAP-style local explanations for tree-based baselines, together with group ablation and feature-sensitivity analysis for the neural network. For example, two people with similar current \texttt{fi} could receive different predicted risks because one has a mobility-heavy deficit profile while the other has a chronic-disease-heavy but functionally preserved profile. If such patterns are observed consistently, they will provide evidence that frailty composition carries distinct aging information beyond the aggregate index.
+
+\subsection{Optional Extension}
+
+If time permits, the start-stop file \texttt{hrs\_rand\_preproc\_sst.csv} will be used for a secondary survival analysis asking whether the predicted rapid-aging score is associated with mortality risk. This would strengthen the project by linking predicted frailty progression to a hard aging outcome, but it will remain an extension rather than part of the minimum viable project.
+
+\section{Expected Results}
+
+The expected outcome is that the composition-aware models, especially the domain-aware neural network, will outperform the score-only baseline model and show better calibration. More importantly, they are expected to reveal substantial heterogeneity within the same frailty level. For instance, the project may find that:
+
+\begin{itemize}
+    \item the DNN captures nonlinear combinations of mobility, ADL/IADL, and recent frailty history that are missed by simpler models;
+    \item mobility and ADL/IADL limitations are stronger short-term predictors of worsening than some chronic disease indicators;
+    \item prior frailty trajectory adds predictive value even after conditioning on current frailty;
+    \item men and women show different dominant risk signatures;
+    \item some individuals with moderate frailty appear relatively stable, while others with the same frailty score are at much higher near-term risk.
+\end{itemize}
+
+Even if predictive gains are modest, the project will still be valuable if it demonstrates that a single frailty score compresses clinically meaningful heterogeneity. That conclusion would support the broader aging-science idea that summary scores should be interpreted alongside deficit composition.
+
+\section{Significance}
+
+This project matters for both methodology and aging science.
+
+\textbf{Methodological significance:} It applies rigorous temporal validation, explicit leakage control, and a structured deep learning model to a longitudinal aging problem, responding to recent concerns that many frailty ML studies are either cross-sectional or insufficiently validated \cite{ou2026}.
+
+\textbf{Scientific significance:} It tests whether frailty is best understood as one number or as a family of pathways that share the same score but differ in implication. That question is aligned with the broader shift in aging research toward multidimensional, heterogeneous views of biological aging \cite{yu2026}.
+
+\textbf{Practical significance:} If successful, the project could suggest that older adults with the same frailty score should not necessarily be treated as equally at risk, which has implications for screening and targeted intervention.
+
+\section{Potential Challenges and Mitigation}
+
+\textbf{Challenge 1: Leakage from future variables.} The dataset contains many lead variables by design. This will be mitigated by removing all explicitly future-facing fields from the predictor set before any modeling.
+
+\textbf{Challenge 2: Repeated measurements per participant.} Random row splits would inflate performance. This will be mitigated by participant-level splitting and temporal holdout evaluation.
+
+\textbf{Challenge 3: Overfitting in flexible models.} The project will use validation-based tuning, early stopping, dropout, weight decay, and calibration checks rather than pursuing maximal complexity.
+
+\textbf{Challenge 4: Neural networks can be harder to interpret than linear models.} This will be mitigated by using a domain-aware architecture, branch ablation, and side-by-side comparison with interpretable baselines.
+
+\textbf{Challenge 5: Interpreting associations causally.} The project will frame findings as predictive associations, not causal effects.
+
+\section{Ethical Considerations}
+
+Although the analysis uses secondary survey data rather than direct intervention, ethical issues still matter. Risk prediction in aging can unintentionally stigmatize older adults if scores are interpreted deterministically. The project will therefore emphasize uncertainty, calibration, and subgroup analysis rather than deterministic labeling. Sex-stratified evaluation will also be included to check whether predictive patterns differ systematically across groups. The study will not make treatment recommendations or causal claims.
+
+\section{Project Plan and Timeline}
+
+\begin{center}
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.18\textwidth} p{0.74\textwidth}}
+\toprule
+\textbf{Week} & \textbf{Planned Work} \\
+\midrule
+Week 1 & Audit variables, define leakage exclusions, restrict cohort, create target labels, and perform exploratory analysis of frailty trajectories. \\
+Week 2 & Train classical baselines and implement the domain-aware DNN; tune hyperparameters using validation data; compare AUROC, PR-AUC, and calibration. \\
+Week 3 & Run interpretation analysis, including feature importance, SHAP, branch ablation, and within-frailty-band heterogeneity checks; complete sex-stratified comparisons. \\
+Week 4 & Prepare figures, write final report, summarize scientific conclusions, and complete optional mortality extension if time remains. \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Conclusion}
+
+This proposal is intentionally positioned between a simple replication and an overly ambitious aging-biology project. It remains feasible because it uses a well-structured tabular longitudinal dataset, a compact domain-aware deep neural network, and standard interpretable baseline models. At the same time, it is scientifically interesting because it asks whether the same frailty index can mask different short-term aging pathways. If the project shows that deficit composition and recent frailty history meaningfully refine risk beyond the frailty score alone, it will provide a defensible and interesting contribution for a machine learning course project grounded in real aging science.
+
+\begin{thebibliography}{9}
+
+\bibitem{culos2026}
+Anthony Culos, Asier Manas, Kie Shidara, Ramin Fallazadeh, Francisco Jose Garcia-Garcia, Jose Losa-Reyna, Luis M. Alegre, Leocadio Rodriguez-Manas, Alan L. Chang, Camilo Espinosa, Davide De Francesco, Thanaphong Phongpreecha, Martin Becker, Maria Xenochristou, Neal G. Ravindra, Brice Gaudilliere, Martin S. Angst, Ignacio Ara, and Nima Aghaeepour.
+\newblock A machine learning model for frailty based on wearable device measurements.
+\newblock \emph{Communications Medicine}, 2026.
+\newblock doi: \href{https://doi.org/10.1038/s43856-026-01419-7}{10.1038/s43856-026-01419-7}.
+
+\bibitem{gordon2021}
+E. H. Gordon, N. Reid, I. S. Khetani, and R. E. Hubbard.
+\newblock How frail is frail? A systematic scoping review and synthesis of high impact studies.
+\newblock \emph{BMC Geriatrics}, 21(1):719, 2021.
+\newblock doi: \href{https://doi.org/10.1186/s12877-021-02671-3}{10.1186/s12877-021-02671-3}.
+
+\bibitem{ji2022}
+Sunghwan Ji, Ji Yeon Baek, Taeyang Jin, Eunju Lee, Il-Young Jang, and Hee-Won Jung.
+\newblock Association Between Changes in Frailty Index and Clinical Outcomes: An Observational Cohort Study.
+\newblock \emph{Clinical Interventions in Aging}, 17:627--636, 2022.
+\newblock doi: \href{https://doi.org/10.2147/CIA.S358512}{10.2147/CIA.S358512}.
+
+\bibitem{ou2026}
+Yifan Ou, Dandan Jiang, Pan Li, Wen Zhang, Yutong Zhou, Yao Chen, and Xinhong Yin.
+\newblock Prediction of frailty in community older adults based on machine learning: a systematic review and meta-analysis.
+\newblock \emph{Frontiers in Public Health}, 13:1667792, 2026.
+\newblock doi: \href{https://doi.org/10.3389/fpubh.2025.1667792}{10.3389/fpubh.2025.1667792}.
+
+\bibitem{sonnega2014}
+Amanda Sonnega, Jessica D. Faul, Mary Beth Ofstedal, Kenneth M. Langa, John W. R. Phillips, and David R. Weir.
+\newblock Cohort Profile: the Health and Retirement Study (HRS).
+\newblock \emph{International Journal of Epidemiology}, 43(2):576--585, 2014.
+\newblock doi: \href{https://doi.org/10.1093/ije/dyu067}{10.1093/ije/dyu067}.
+
+\bibitem{romero2013}
+Roman Romero-Ortuno.
+\newblock An alternative method for Frailty Index cut-off points to define frailty categories.
+\newblock \emph{European Geriatric Medicine}, 4(5):299--303, 2013.
+\newblock doi: \href{https://doi.org/10.1016/j.eurger.2013.06.005}{10.1016/j.eurger.2013.06.005}.
+
+\bibitem{theou2020}
+Olga Theou, Alexandra M. van der Valk, Judith Godin, Melissa K. Andrew, Janet E. McElhaney, Shelly A. McNeil, and Kenneth Rockwood.
+\newblock Exploring Clinically Meaningful Changes for the Frailty Index in a Longitudinal Cohort of Hospitalized Older Patients.
+\newblock \emph{The Journals of Gerontology: Series A}, 75(10):1928--1934, 2020.
+\newblock doi: \href{https://doi.org/10.1093/gerona/glaa084}{10.1093/gerona/glaa084}.
+
+\bibitem{yu2026}
+Qi Yu, Lijuan Da, Qian Ma, Yushu Huang, Yue Dong, Yuan Liu, Xiaoyu Li, Xifeng Wu, Zilin Li, and Wenyuan Li.
+\newblock Novel machine learning framework for multidimensional biological age estimation reveals heterogeneous aging of organ systems.
+\newblock \emph{Computer Methods and Programs in Biomedicine}, 275:109176, 2026.
+\newblock doi: \href{https://doi.org/10.1016/j.cmpb.2025.109176}{10.1016/j.cmpb.2025.109176}.
+
+\bibitem{zhang2026}
+Qin Zhang, Yuting Yang, Qiyan Hou, Qingying Shi, Yaolin Yi, Xinyan Gan, and Xiang Gao.
+\newblock Research on fall prediction in elderly patients with chronic diseases based on explainable machine learning: an aging perspective.
+\newblock \emph{BMC Geriatrics}, 26:346, 2026.
+\newblock doi: \href{https://doi.org/10.1186/s12877-026-07090-w}{10.1186/s12877-026-07090-w}.
+
+\end{thebibliography}
+
+\end{document}

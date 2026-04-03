@@ -1,0 +1,23 @@
+{
+  "train": {
+    "rows": 82954,
+    "unique_ids": 18913,
+    "positive_rate": 0.10033271451647902,
+    "year_min": 2002,
+    "year_max": 2018
+  },
+  "validation": {
+    "rows": 17701,
+    "unique_ids": 4053,
+    "positive_rate": 0.10055929043556862,
+    "year_min": 2002,
+    "year_max": 2018
+  },
+  "test": {
+    "rows": 18041,
+    "unique_ids": 4053,
+    "positive_rate": 0.09428523917742919,
+    "year_min": 2002,
+    "year_max": 2018
+  }
+}

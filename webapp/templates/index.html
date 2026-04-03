@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Age Atlas</title>
+    <meta name="description" content="Interactive HRS aging trajectories demo">
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  </head>
+  <body>
+    <div class="ambient ambient-one"></div>
+    <div class="ambient ambient-two"></div>
+
+    <header class="topbar">
+      <a class="brandmark" href="#top">
+        <span class="brand-mark"></span>
+        <span class="brand-copy">
+          <strong>Age Atlas</strong>
+          <small>HRS aging trajectories</small>
+        </span>
+      </a>
+
+      <nav class="topnav">
+        <a href="#story">Evidence</a>
+        <a href="#studio">Risk Studio</a>
+        <a href="#about">Summary</a>
+      </nav>
+
+      <div class="topbar-actions">
+        <div id="targetToggle" class="segment-toggle" aria-label="Target toggle"></div>
+        <a class="button subtle" href="/report/download">Download Report</a>
+      </div>
+    </header>
+
+    <main id="top">
+      <section class="hero-section panel-surface fade-up">
+        <div class="hero-copy">
+          <div class="eyebrow">Machine Learning for Aging Science</div>
+          <h1 id="heroTitle"></h1>
+          <p id="heroDescription" class="hero-text"></p>
+          <div class="hero-cta-row">
+            <a class="button" href="#story">Explore the evidence</a>
+            <a class="button subtle" href="#studio">Open the risk studio</a>
+          </div>
+        </div>
+
+        <div class="hero-metrics" id="heroMetrics"></div>
+      </section>
+
+      <section id="story" class="story-section">
+        <div class="section-heading fade-up">
+          <span class="section-tag">Evidence Story</span>
+          <h2>Scroll through the model like a product story</h2>
+          <p>
+            Each scene introduces one scientific claim and animates the evidence as it enters the viewport.
+            This is a narrative interface built on the actual project outputs, not static slides.
+          </p>
+        </div>
+
+        <div id="storyIntro" class="story-intro"></div>
+        <div id="storyScenes" class="story-scenes"></div>
+      </section>
+
+      <section id="studio" class="studio-section">
+        <div class="section-heading fade-up">
+          <span class="section-tag">Risk Studio</span>
+          <h2>Probe the model with live profile changes</h2>
+          <p>
+            Adjust frailty history, mobility burden, body composition, and care context.
+            The backend scores the profile with the saved best model bundle for the selected target.
+          </p>
+        </div>
+
+        <div class="studio-layout fade-up">
+          <form id="riskForm" class="panel-surface controls-panel"></form>
+          <section class="panel-surface result-panel">
+            <div class="result-head">
+              <span class="section-tag">Live Score</span>
+              <div id="riskPill" class="risk-pill">Loading</div>
+            </div>
+
+            <div class="gauge-card">
+              <svg id="gaugeSvg" viewBox="0 0 240 240" aria-hidden="true"></svg>
+              <div class="gauge-copy">
+                <strong id="probabilityValue">0.0%</strong>
+                <span id="probabilityMeta">Waiting for profile</span>
+              </div>
+            </div>
+
+            <div id="resultMetrics" class="result-metrics"></div>
+
+            <div class="impact-shell">
+              <div class="impact-copy">
+                <h3>What moved the score</h3>
+                <p id="impactSummary">
+                  Feature-group impacts compare the current profile against a same-sex reference baseline.
+                </p>
+              </div>
+              <div id="impactChart" class="chart-card compact"></div>
+            </div>
+
+            <div id="impactList" class="bullet-insights"></div>
+          </section>
+        </div>
+      </section>
+
+      <section id="about" class="closing-section panel-surface fade-up">
+        <div class="closing-copy">
+          <span class="section-tag">Project Summary</span>
+          <h2>The scientific question behind the interface</h2>
+          <p>
+            The project asks whether two adults with similar frailty scores can still face different short-term aging risk because
+            their deficit composition and frailty history differ. The interface is built to communicate that idea clearly.
+          </p>
+        </div>
+        <div class="closing-grid" id="closingGrid"></div>
+      </section>
+    </main>
+
+    <script id="bootstrap-data" type="application/json">{{ bootstrap_payload|tojson }}</script>
+    <script src="{{ url_for('static', filename='app.js') }}"></script>
+  </body>
+</html>

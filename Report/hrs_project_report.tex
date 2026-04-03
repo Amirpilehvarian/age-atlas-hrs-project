@@ -1,0 +1,318 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{hyperref}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    urlcolor=blue,
+    citecolor=blue
+}
+
+\setlength{\parskip}{0.45em}
+\setlength{\parindent}{0pt}
+\linespread{1.05}
+
+\title{\textbf{Hidden Aging Pathways Behind the Same Frailty Score}\\
+\large Deep Learning and Interpretable Machine Learning on Longitudinal HRS Data}
+\author{ML 5250 Project Report}
+\date{April 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+This project studies whether older adults with similar current frailty scores nevertheless follow different short-term aging trajectories. Using preprocessed longitudinal Health and Retirement Study (HRS) data, we model two related outcomes: rapid frailty worsening by the next wave and transition into frailty among initially non-frail individuals. The primary deep-learning component is a multilayer perceptron (MLP) applied to tabular aging features, compared with logistic regression, random forest, and extra trees. Across 149{,}314 labeled person-wave observations for the rapid-worsening task, the MLP achieved the best test-set discrimination with AUROC 0.684 and average precision 0.509. After validation-based threshold tuning, its recall increased from 0.218 to 0.582 and its F1 score improved from 0.320 to 0.516. Sex-stratified evaluation showed consistently stronger performance in women than men. A feature-group ablation analysis found that frailty history, demographics/body composition, and self-rated-health/care variables contributed most to prediction, supporting the hypothesis that the current frailty index alone does not fully describe near-term aging risk. On the secondary transition-to-frailty task, performance was much higher overall (MLP AUROC 0.871), but classical models were nearly tied with the neural network, suggesting that this simpler endpoint is dominated by frailty history and threshold effects. The results support the scientific claim that individuals with similar frailty levels can still have heterogeneous aging risk, especially for the more nuanced rapid-worsening target.
+\end{abstract}
+
+\section{Introduction}
+
+Aging is heterogeneous, and summary scores often conceal that heterogeneity. Two older adults can have the same chronological age and even the same frailty index while still facing different future trajectories. This project investigates whether that hidden variation can be recovered from deficit composition and recent frailty history using machine learning and a neural-network model.
+
+The work is motivated by two recent trends in aging research. First, machine learning studies increasingly emphasize heterogeneous and multidimensional aging rather than one global age score \cite{yu2026}. Second, frailty prediction has become a major practical target because frailty is strongly linked to disability, hospitalization, and mortality, but recent reviews note that longitudinal prediction remains less mature than static baseline classification \cite{ou2026}. The present project therefore focuses on a longitudinal question:
+
+\begin{quote}
+\emph{Can two adults with similar current frailty still have meaningfully different short-term aging risk because their health-deficit profiles differ?}
+\end{quote}
+
+The project was designed to satisfy the course requirement for a deep-learning component while remaining realistic for a semester project. The primary deep model is a multilayer perceptron (MLP), paired with transparent and tree-based baselines for comparison.
+
+\section{Data}
+
+The analysis uses the preprocessed file \texttt{HRS\_Data/hrs\_rand\_preproc.csv}, derived from the Health and Retirement Study (HRS), a nationally representative longitudinal study of older adults in the United States \cite{sonnega2014}. The data contain repeated person-wave records from 2002 to 2020 and include:
+
+\begin{itemize}
+\item demographics: age, sex, cohort;
+\item body composition: height, weight, body mass index;
+\item chronic conditions: hypertension, diabetes, cancer, lung disease, heart disease, stroke, arthritis;
+\item mobility and ADL/IADL limitations;
+\item self-rated health and care utilization;
+\item current frailty index (\texttt{fi}) and lagged frailty history (\texttt{fi\_prev}, \texttt{fi\_prev\_prev});
+\item next-wave frailty (\texttt{fi\_next}).
+\end{itemize}
+
+All analyses restricted to adults age 50 and older with observed \texttt{fi\_next}. To prevent leakage, future-facing variables were excluded from the predictor set, including \texttt{fi\_next} itself, all columns ending in \texttt{\_next}, and death-derived look-ahead fields.
+
+\section{Prediction Tasks}
+
+\subsection{Primary Task: Rapid Frailty Worsening}
+
+The main target is:
+
+\[
+\Delta FI = FI_{t+1} - FI_t
+\]
+
+\[
+\texttt{rapid\_worsening} = 1 \mbox{ if } \Delta FI \ge 0.03
+\]
+
+This 0.03 threshold was chosen to be scientifically defensible rather than merely convenient. A study of clinically meaningful FI change found that an absolute FI change of 0.03 best predicted a one-level change in the Clinical Frailty Scale, supporting its use as a meaningful short-term deterioration threshold \cite{theou2020}. A separate longitudinal cohort study also defined worsening as FI change $\ge 0.03$ and found that such worsening was associated with higher risk of mortality or institutionalization \cite{ji2022}.
+
+This task produced 149{,}314 labeled rows from 30{,}717 unique individuals. The train, validation, and test splits contained 104{,}747, 22{,}354, and 22{,}213 rows respectively, with positive rates of about 31.6\%, 31.8\%, and 31.8\%.
+
+\subsection{Secondary Task: Transition to Frailty}
+
+The secondary target is more clinically intuitive. Among observations with baseline \texttt{fi} $< 0.25$,
+
+\[
+\texttt{transition\_to\_frailty} = 1 \mbox{ if } FI_{t+1} \ge 0.25
+\]
+
+The 0.25 cutoff reflects common frailty-index practice in community studies. Reviews of FI categorization report that FI $= 0.25$ has construct and predictive validity for classifying community-dwelling older adults as frail, and earlier methodological work describes FI $\ge 0.25$ as the usual frailty threshold, although nearby alternatives have also been used \cite{gordon2021,romero2013}.
+
+This task produced 118{,}696 labeled rows from 27{,}019 unique individuals. The train, validation, and test splits contained 82{,}954, 17{,}701, and 18{,}041 rows respectively, with test prevalence 9.4\%.
+
+\section{Methods}
+
+\subsection{Models}
+
+Four models were trained on both tasks:
+
+\begin{itemize}
+\item logistic regression;
+\item random forest;
+\item extra trees;
+\item multilayer perceptron (MLP), used as the deep-learning model.
+\end{itemize}
+
+The MLP had three hidden layers (128, 64, 32 units) with ReLU activations, Adam optimization, early stopping, and internal validation. This was the core deep-learning component of the project.
+
+\subsection{Validation Strategy}
+
+Rows were split by participant identifier rather than randomly across the full table. This prevents the same person from appearing in both training and test sets and inflating performance.
+
+\subsection{Evaluation}
+
+Each model was evaluated with AUROC, average precision, Brier score, accuracy, balanced accuracy, precision, recall, and F1. Because the MLP is a risk model rather than a hard classifier, a validation-based threshold tuning step was added. The threshold maximizing validation balanced accuracy was then applied to the test set.
+
+\subsection{Interpretability and Scientific Analysis}
+
+To connect prediction to the scientific question, the project also included:
+
+\begin{itemize}
+\item sex-stratified evaluation;
+\item feature importance for tree and linear baselines;
+\item feature-group ablation for the best model;
+\item risk-dispersion analysis across narrow current-frailty bands.
+\end{itemize}
+
+\section{Results}
+
+\subsection{Primary Task: Rapid Frailty Worsening}
+
+Table~\ref{tab:primary} shows the tuned-threshold test performance. The MLP achieved the best AUROC, average precision, balanced accuracy, and F1 among the four models.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{lrrrrrr}
+\toprule
+Model & AUROC & AP & Bal Acc & Precision & Recall & F1 \\
+\midrule
+MLP DNN & 0.684 & 0.509 & 0.634 & 0.463 & 0.582 & 0.516 \\
+Random Forest & 0.678 & 0.496 & 0.627 & 0.466 & 0.546 & 0.503 \\
+Extra Trees & 0.670 & 0.486 & 0.620 & 0.431 & 0.627 & 0.511 \\
+Logistic Regression & 0.668 & 0.479 & 0.621 & 0.439 & 0.602 & 0.508 \\
+\bottomrule
+\end{tabular}
+\caption{Rapid-worsening task: tuned-threshold test performance.}
+\label{tab:primary}
+\end{table}
+
+At the default threshold of 0.5, the MLP had high ranking performance but poor recall (0.218). After threshold tuning to 0.335, recall rose to 0.582 and F1 to 0.516, making the model much more usable for screening.
+
+\begin{figure}[h]
+\centering
+\begin{minipage}[c]{0.70\textwidth}
+\centering
+\includegraphics[width=\linewidth]{../results/rapid_worsening_final/model_comparison.png}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.27\textwidth}
+\centering
+\includegraphics[width=\linewidth]{../results/rapid_worsening_final/roc_curves.png}
+\end{minipage}
+\caption{Primary task: model comparison and ROC curves on the test set.}
+\label{fig:primary-main}
+\end{figure}
+
+\subsection{Secondary Task: Transition to Frailty}
+
+Table~\ref{tab:secondary} shows the tuned-threshold test performance for the secondary target. Overall discrimination was much higher for this task, with all models around AUROC 0.87. The MLP had the highest AUROC, but the classical models were nearly tied and in some cases slightly better on F1 or average precision.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{lrrrrrr}
+\toprule
+Model & AUROC & AP & Bal Acc & Precision & Recall & F1 \\
+\midrule
+MLP DNN & 0.871 & 0.441 & 0.788 & 0.248 & 0.841 & 0.384 \\
+Logistic Regression & 0.870 & 0.445 & 0.789 & 0.271 & 0.802 & 0.405 \\
+Random Forest & 0.870 & 0.432 & 0.790 & 0.261 & 0.823 & 0.397 \\
+Extra Trees & 0.866 & 0.419 & 0.787 & 0.257 & 0.820 & 0.391 \\
+\bottomrule
+\end{tabular}
+\caption{Transition-to-frailty task: tuned-threshold test performance.}
+\label{tab:secondary}
+\end{table}
+
+This result is important scientifically. The secondary task is easier to predict, but it appears more dominated by frailty history and the frailty threshold itself. That makes it less revealing about hidden heterogeneity than the rapid-worsening task.
+
+\begin{figure}[h]
+\centering
+\begin{minipage}[c]{0.70\textwidth}
+\centering
+\includegraphics[width=\linewidth]{../results/transition_to_frailty_final/model_comparison.png}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.27\textwidth}
+\centering
+\includegraphics[width=\linewidth]{../results/transition_to_frailty_final/roc_curves.png}
+\end{minipage}
+\caption{Secondary task: model comparison and ROC curves on the test set.}
+\label{fig:secondary-main}
+\end{figure}
+
+\subsection{Sex-Stratified Performance}
+
+For the best model (MLP), performance was slightly better in women than in men on both tasks. For rapid worsening, women had AUROC 0.684 and F1 0.528 versus AUROC 0.683 and F1 0.497 in men. For transition to frailty, women had AUROC 0.872 and F1 0.398 versus AUROC 0.869 and F1 0.363 in men.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{llrrrr}
+\toprule
+Task & Sex & AUROC & AP & Recall & F1 \\
+\midrule
+Rapid worsening & Female & 0.684 & 0.518 & 0.596 & 0.528 \\
+Rapid worsening & Male & 0.683 & 0.496 & 0.561 & 0.497 \\
+Transition to frailty & Female & 0.872 & 0.458 & 0.848 & 0.398 \\
+Transition to frailty & Male & 0.869 & 0.418 & 0.831 & 0.363 \\
+\bottomrule
+\end{tabular}
+\caption{Sex-stratified tuned-threshold performance for the MLP.}
+\label{tab:sex}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.48\textwidth]{../results/rapid_worsening_final/sex_subgroup_comparison.png}
+\includegraphics[width=0.48\textwidth]{../results/transition_to_frailty_final/sex_subgroup_comparison.png}
+\caption{Sex-stratified comparison of the MLP on both tasks.}
+\label{fig:sex}
+\end{figure}
+
+\subsection{What Drives Prediction?}
+
+The feature-group ablation analysis is one of the most important scientific outputs. For rapid worsening, removing frailty-history variables caused the largest AUROC drop (0.039), followed by demographics/body composition (0.026), self-rated-health/care variables (0.015), and mobility (0.014). Chronic disease and ADL/IADL groups mattered less.
+
+For transition to frailty, frailty history dominated the entire task: removing that group caused an AUROC drop of 0.304, far larger than any other group. This reinforces the interpretation that the secondary task is heavily driven by recent frailty trajectory and proximity to the frailty threshold.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.48\textwidth]{../results/rapid_worsening_final/best_model_ablation.png}
+\includegraphics[width=0.48\textwidth]{../results/transition_to_frailty_final/best_model_ablation.png}
+\caption{Feature-group ablation for the best model on both tasks.}
+\label{fig:ablation}
+\end{figure}
+
+Baseline feature importance from the random forest on the primary task also highlighted \texttt{fi\_prev}, age, \texttt{fi\_prev\_prev}, \texttt{age\_prev}, and current \texttt{fi} as the strongest single predictors. This suggests that frailty progression is path-dependent, but not reducible to current frailty alone.
+
+\section{Discussion}
+
+The project supports the central scientific claim: the current frailty index does not tell the whole story. On the rapid-worsening task, the MLP outperformed simpler models, and the ablation analysis showed that recent frailty history, broad health context, and mobility-related deficits all contribute to future risk. This is consistent with the idea that people with the same current frailty may still occupy different aging pathways.
+
+The secondary task gave a different message. Transition to frailty was easier to predict overall, but the large dominance of frailty-history variables suggests that it is a more threshold-driven endpoint. In other words, it is clinically useful, but scientifically less informative about hidden heterogeneity than the rapid-worsening outcome.
+
+The sex-stratified analysis also adds value. Women showed slightly stronger predictive performance than men in both tasks. That does not establish a biological explanation, but it suggests that future work should evaluate whether deficit patterns and optimal thresholds differ systematically by sex.
+
+\section{Limitations}
+
+This project has several limitations:
+
+\begin{itemize}
+\item The DNN component was implemented as an MLP for tabular data rather than a more complex neural architecture. This was appropriate for the dataset and course scope, but it limits architectural novelty.
+\item The split strategy was grouped by participant rather than purely temporal. This is leakage-safe, but a stricter calendar-based evaluation could be explored.
+\item Findings are predictive associations, not causal effects.
+\item The current analysis uses one preprocessed HRS feature set and one threshold definition for rapid worsening.
+\end{itemize}
+
+\section{Conclusion}
+
+This project delivered a full longitudinal aging-prediction pipeline with a genuine deep-learning model, interpretable baselines, subgroup evaluation, and reportable findings. The strongest result is that the MLP was the best model for rapid frailty worsening, while frailty history, demographics/body composition, self-rated-health/care variables, and mobility collectively explained much of the predictive signal. These results support the scientific idea that a single frailty score can mask heterogeneous short-term aging risk. The transition-to-frailty task was easier but less revealing, because it was overwhelmingly dominated by frailty history. Overall, the project demonstrates that deep learning can add value to aging prediction on longitudinal HRS data, especially when the target captures trajectory rather than only threshold crossing.
+
+\begin{thebibliography}{9}
+
+\bibitem{gordon2021}
+E. H. Gordon, N. Reid, I. S. Khetani, and R. E. Hubbard.
+\newblock How frail is frail? A systematic scoping review and synthesis of high impact studies.
+\newblock \emph{BMC Geriatrics}, 21(1):719, 2021.
+\newblock doi: \href{https://doi.org/10.1186/s12877-021-02671-3}{10.1186/s12877-021-02671-3}.
+
+\bibitem{ji2022}
+Sunghwan Ji, Ji Yeon Baek, Taeyang Jin, Eunju Lee, Il-Young Jang, and Hee-Won Jung.
+\newblock Association Between Changes in Frailty Index and Clinical Outcomes: An Observational Cohort Study.
+\newblock \emph{Clinical Interventions in Aging}, 17:627--636, 2022.
+\newblock doi: \href{https://doi.org/10.2147/CIA.S358512}{10.2147/CIA.S358512}.
+
+\bibitem{ou2026}
+Yifan Ou, Dandan Jiang, Pan Li, Wen Zhang, Yutong Zhou, Yao Chen, and Xinhong Yin.
+\newblock Prediction of frailty in community older adults based on machine learning: a systematic review and meta-analysis.
+\newblock \emph{Frontiers in Public Health}, 13:1667792, 2026.
+\newblock doi: \href{https://doi.org/10.3389/fpubh.2025.1667792}{10.3389/fpubh.2025.1667792}.
+
+\bibitem{romero2013}
+Roman Romero-Ortuno.
+\newblock An alternative method for Frailty Index cut-off points to define frailty categories.
+\newblock \emph{European Geriatric Medicine}, 4(5):299--303, 2013.
+\newblock doi: \href{https://doi.org/10.1016/j.eurger.2013.06.005}{10.1016/j.eurger.2013.06.005}.
+
+\bibitem{sonnega2014}
+Amanda Sonnega, Jessica D. Faul, Mary Beth Ofstedal, Kenneth M. Langa, John W. R. Phillips, and David R. Weir.
+\newblock Cohort Profile: the Health and Retirement Study (HRS).
+\newblock \emph{International Journal of Epidemiology}, 43(2):576--585, 2014.
+\newblock doi: \href{https://doi.org/10.1093/ije/dyu067}{10.1093/ije/dyu067}.
+
+\bibitem{theou2020}
+Olga Theou, Alexandra M. van der Valk, Judith Godin, Melissa K. Andrew, Janet E. McElhaney, Shelly A. McNeil, and Kenneth Rockwood.
+\newblock Exploring Clinically Meaningful Changes for the Frailty Index in a Longitudinal Cohort of Hospitalized Older Patients.
+\newblock \emph{The Journals of Gerontology: Series A}, 75(10):1928--1934, 2020.
+\newblock doi: \href{https://doi.org/10.1093/gerona/glaa084}{10.1093/gerona/glaa084}.
+
+\bibitem{yu2026}
+Qi Yu, Lijuan Da, Qian Ma, Yushu Huang, Yue Dong, Yuan Liu, Xiaoyu Li, Xifeng Wu, Zilin Li, and Wenyuan Li.
+\newblock Novel machine learning framework for multidimensional biological age estimation reveals heterogeneous aging of organ systems.
+\newblock \emph{Computer Methods and Programs in Biomedicine}, 275:109176, 2026.
+\newblock doi: \href{https://doi.org/10.1016/j.cmpb.2025.109176}{10.1016/j.cmpb.2025.109176}.
+
+\end{thebibliography}
+
+\end{document}
